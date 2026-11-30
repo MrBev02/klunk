@@ -33,6 +33,7 @@ import {
   readSettings,
   type ContentIndex,
   folderProblem,
+  permissionOf,
 } from './storage'
 import type { Bank, Loaded, Paper, Profile, Question, QuestionRef } from '../shared/types'
 
@@ -1308,5 +1309,34 @@ describe('folder settings (#137)', () => {
       saveSettings(locked, { formatVersion: '1', type: 'klunk_settings', name: 'X' }),
     ).rejects.toThrow('could not be read')
     expect(readJson(files, 'settings.json')).toMatchObject({ name: 'Textiles' })
+  })
+})
+
+describe('permissionOf (#271)', () => {
+  // A school-managed Chrome profile was seen to leave queryPermission
+  // unanswered for every remembered folder, and startup waited on it for good.
+  // A fake that always answers cannot see that, so this one never does.
+  const silent = {
+    queryPermission: () => new Promise<PermissionState>(() => undefined),
+  } as unknown as FileSystemHandle
+
+  it('gives up on a browser that never answers, and calls it prompt', async () => {
+    expect(await permissionOf(silent, 20)).toBe('prompt')
+  })
+
+  it('still reports an answer that does come', async () => {
+    const granted = {
+      queryPermission: async () => 'granted' as PermissionState,
+    } as unknown as FileSystemHandle
+    expect(await permissionOf(granted, 20)).toBe('granted')
+  })
+
+  it('treats a refusal to answer as prompt rather than throwing', async () => {
+    const broken = {
+      queryPermission: async () => {
+        throw new DOMException('nope', 'SecurityError')
+      },
+    } as unknown as FileSystemHandle
+    expect(await permissionOf(broken, 20)).toBe('prompt')
   })
 })
