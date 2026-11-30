@@ -21,7 +21,8 @@ import {
 } from '../folder/storage'
 import { formatDate } from '../papers/cover'
 import { Field } from '../shared/fields'
-import { QUESTION_TYPE_LABELS, questionLabel, type Question } from '../shared/types'
+import { QUESTION_TYPE_LABELS, questionLabelSource, type Question } from '../shared/types'
+import { Inline } from '../shared/richtextview'
 import {
   builtPapers,
   embargo,
@@ -596,7 +597,9 @@ function ReleaseCard({
     <li class={`draft draft--${tone}`}>
       <div class="draft__head">
         <span class="draft__n">{printed?.number ?? at + 1}</span>
-        <span class="draft__stem">{questionLabel(question)}</span>
+        <span class="draft__stem">
+          <Inline flat text={questionLabelSource(question)} />
+        </span>
         <span class="draft__state">{hold ? 'Held back' : STATE_LABELS[state]}</span>
       </div>
       <p class="det__label">

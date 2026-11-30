@@ -31,7 +31,7 @@ import {
   QUESTION_TYPE_LABELS,
   alignOf,
   hasSample,
-  questionLabel,
+  questionLabelSource,
   type Question,
   type QuestionRef,
   type QuestionType,
@@ -93,7 +93,9 @@ export function QuestionRow({
           {q.marks}
           <span class="muted">m</span>
         </span>
-        <span class="qrow__stem">{questionLabel(q)}</span>
+        <span class="qrow__stem">
+          <Inline flat text={questionLabelSource(q)} />
+        </span>
         <span class="qrow__tail">
           <span class="chip chip--type">{shortType(q)}</span>
           {/* Enterprise Computing teaches different units in Year 11 and Year
@@ -166,7 +168,9 @@ export function QuestionDetail({
         (q.questionText.trim() ? (
           <RichText text={q.questionText} class="det__stem" />
         ) : (
-          <p class="det__stem">{questionLabel(q)}</p>
+          <p class="det__stem">
+            <Inline flat text={questionLabelSource(q)} />
+          </p>
         ))}
 
       {q.stimulus?.length ? (

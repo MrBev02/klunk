@@ -482,6 +482,27 @@ export function plainText(text: string): string {
 }
 
 /**
+ * The same text on one line, its inline marks and formulas kept.
+ *
+ * For the list views that clamp a stem to two lines and draw it with `Inline`
+ * (#273). `plainText` left a formula as its TeX, so a row read
+ * `A=\pi r^2` while the detail below set it. A table flattens to its cells as
+ * it does in `plainText`, each cell's marks intact, since a two-line clamp
+ * cannot hold a grid.
+ */
+export function oneLine(text: string): string {
+  return blocksOf(text)
+    .map((block) =>
+      block.kind === 'text'
+        ? block.text
+        : [block.head, ...block.rows].map((row) => row.filter(Boolean).join(' ')).join(' '),
+    )
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
  * Does this text hold anything a one-line summary cannot show?
  *
  * The extractor and the prompt factory both put a stem in a two-line clamped

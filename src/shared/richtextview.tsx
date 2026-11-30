@@ -46,12 +46,14 @@ function Formula({ tex, display }: { tex: string; display: boolean }) {
  * part, and a call site printing the raw string prints `**TWO**` on an
  * examination paper.
  */
-export function Inline({ text }: { text: string }) {
+export function Inline({ text, flat = false }: { text: string; flat?: boolean }) {
   return (
     <>
       {runsOf(text).map((run, at) => {
         let node: ComponentChildren = run.text
-        if (run.math) node = <Formula tex={run.text} display={run.math === 'display'} />
+        // `flat` sets a display formula within the line, for a summary clamped
+        // to two lines, where one set on its own would push the rest out.
+        if (run.math) node = <Formula tex={run.text} display={!flat && run.math === 'display'} />
         if (run.code) node = <code>{node}</code>
         if (run.italic) node = <em>{node}</em>
         if (run.bold) node = <strong>{node}</strong>

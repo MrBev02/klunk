@@ -29,7 +29,7 @@ import { allQuestions, deletePaper, savePaper, type ContentIndex } from '../fold
 import {
   QUESTION_TYPE_LABELS,
   questionHaystack,
-  questionLabel,
+  questionLabelSource,
   refKey,
   type Paper,
   type PaperRef,
@@ -38,6 +38,7 @@ import {
   type ProfileSection,
   type School,
 } from '../shared/types'
+import { Inline } from '../shared/richtextview'
 
 /**
  * The three states a paper can be in, worded for a teacher rather than for the
@@ -520,7 +521,7 @@ export function Builder({
                         <span class="picked__marks">{rq ? `${rq.marks}m` : '?'}</span>
                         <span class="picked__text">
                           {rq ? (
-                            questionLabel(rq.question)
+                            <Inline flat text={questionLabelSource(rq.question)} />
                           ) : (
                             <em class="missing">missing: {refKey(ref)}</em>
                           )}
@@ -1385,7 +1386,7 @@ function BankRail({
                       needs finishing
                     </span>
                   )}
-                  {questionLabel(o.question)}
+                  <Inline flat text={questionLabelSource(o.question)} />
                 </span>
                 <button
                   class="btn btn--icon"

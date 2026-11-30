@@ -48,13 +48,14 @@ import {
 import {
   QUESTION_TYPES,
   QUESTION_TYPE_LABELS,
-  questionLabel,
+  questionLabelSource,
   type Profile,
   type Question,
   type QuestionType,
   type Syllabus,
   type SyllabusCourse,
 } from '../shared/types'
+import { Inline } from '../shared/richtextview'
 import { blocksSaving, cleanQuestion, recheckQuestion } from '../shared/validate'
 
 /** How many questions one prompt asks for, before quality starts to slide. */
@@ -783,7 +784,9 @@ function DraftCard({
         <span class="draft__n">{at + 1}</span>
         {/* The label rather than the raw text, as in the extractor and the
             library, so markup is never printed as its source (#151). */}
-        <span class="draft__stem">{questionLabel(q)}</span>
+        <span class="draft__stem">
+          <Inline flat text={questionLabelSource(q)} />
+        </span>
         <span class="draft__state">
           {saved
             ? 'Saved'
