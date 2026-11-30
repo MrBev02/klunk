@@ -105,13 +105,14 @@ import {
 import {
   QUESTION_TYPE_LABELS,
   placeStimulus,
-  questionLabel,
+  questionLabelSource,
   stimulusList,
   type DocumentPurpose,
   type Manifest,
   type Profile,
   type Question,
 } from '../shared/types'
+import { Inline } from '../shared/richtextview'
 import {
   blocksSaving,
   cleanPaper,
@@ -2038,7 +2039,9 @@ function ExtractedCard({
     <li id={draftAnchor(q.id)} tabIndex={-1} class={`draft draft--${state}`}>
       <div class="draft__head">
         <span class="draft__n">{at + 1}</span>
-        <span class="draft__stem">{questionLabel(q)}</span>
+        <span class="draft__stem">
+          <Inline flat text={questionLabelSource(q)} />
+        </span>
         <span class="draft__state">
           {saved
             ? 'Saved'

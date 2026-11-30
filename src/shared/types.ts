@@ -10,7 +10,7 @@
  * has to survive that rather than assume its own generator produced it.
  */
 
-import { plainText } from './richtext'
+import { oneLine, plainText } from './richtext'
 
 /**
  * A closed list, grown by evidence.
@@ -778,6 +778,19 @@ export function questionLabel(q: Question): string {
   const parts = (q.config?.parts ?? []).filter((p) => p.text.trim())
   if (parts.length === 0) return '(no question text)'
   return parts.map((p) => `(${p.label}) ${plainText(p.text)}`).join('  ')
+}
+
+/**
+ * `questionLabel` with its marks and formulas kept, for a list to draw with
+ * `Inline` (#273). `questionLabel` stays the plain string, for a tooltip, a
+ * search or anywhere else markup would print as typed.
+ */
+export function questionLabelSource(q: Question): string {
+  const own = oneLine(q.questionText)
+  if (own) return own
+  const parts = (q.config?.parts ?? []).filter((p) => p.text.trim())
+  if (parts.length === 0) return '(no question text)'
+  return parts.map((p) => `(${p.label}) ${oneLine(p.text)}`).join('  ')
 }
 
 /** Everything a search over question text should look at, parts included. */
