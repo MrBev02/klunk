@@ -389,15 +389,46 @@ export interface RememberedFolder {
   permission: PermissionState
 }
 
+/** How long to wait for the browser to say whether a folder's grant is live. */
+export const PERMISSION_WAIT_MS = 2000
+
+/**
+ * Whether a handle can be used without asking, given up on after a short wait.
+ *
+ * `queryPermission` normally answers at once, but in a Chrome profile under a
+ * school's management it was seen never to answer at all, for every
+ * remembered folder (#271). Startup waits on this, so with no limit Klunk sat
+ * on "Looking for the folder you used last time…" for good. Not answering is
+ * treated as 'prompt': the folder is still offered, and the click that opens
+ * it is the gesture that can ask properly.
+ */
+export async function permissionOf(
+  handle: FileSystemHandle,
+  waitMs = PERMISSION_WAIT_MS,
+): Promise<PermissionState> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const unanswered = new Promise<PermissionState>((resolve) => {
+    timer = setTimeout(() => resolve('prompt'), waitMs)
+  })
+  try {
+    return await Promise.race([
+      handle.queryPermission({ mode: 'readwrite' }).catch((): PermissionState => 'prompt'),
+      unanswered,
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Every remembered folder, newest first, each with whether it can be opened silently. */
 export async function listFolders(): Promise<RememberedFolder[]> {
   const handles = await storedFolders()
   const names = await storedNames()
+  // All at once, so eight folders that never answer cost one wait, not eight.
+  const permissions = await Promise.all(handles.map((h) => permissionOf(h)))
   const out: RememberedFolder[] = []
-  for (const handle of handles) {
-    const permission = await handle
-      .queryPermission({ mode: 'readwrite' })
-      .catch((): PermissionState => 'prompt')
+  for (const [i, handle] of handles.entries()) {
+    const permission = permissions[i] ?? 'prompt'
     let label = handle.name
     for (const named of names) {
       if (await isSame(named.handle, handle)) {
@@ -506,8 +537,9 @@ export async function restoreFolder(): Promise<FileSystemDirectoryHandle | null>
  * subjects costs two.
  */
 export async function openFolder(handle: FileSystemDirectoryHandle): Promise<boolean> {
-  const state = await handle.queryPermission({ mode: 'readwrite' })
-  if (state === 'granted') return true
+  // Not answering falls through to asking. `requestPermission` is not given a
+  // limit: it may be waiting on the teacher, who can take as long as they like.
+  if ((await permissionOf(handle)) === 'granted') return true
   return (await handle.requestPermission({ mode: 'readwrite' })) === 'granted'
 }
 
@@ -1579,9 +1611,7 @@ export async function studentFolderFor(
 ): Promise<RememberedFolder | null> {
   for (const pair of await studentPairs()) {
     if (!(await isSame(pair.content, content))) continue
-    const permission = await pair.student
-      .queryPermission({ mode: 'readwrite' })
-      .catch((): PermissionState => 'prompt')
+    const permission = await permissionOf(pair.student)
     return { handle: pair.student, permission, label: pair.student.name }
   }
   return null
