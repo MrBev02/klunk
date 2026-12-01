@@ -134,7 +134,7 @@ code,
 .shell {
   max-width: 82rem;
   margin: 0 auto;
-  padding: 1.75rem 1.5rem 5rem;
+  padding: 1rem 1.5rem 5rem;
 }
 
 .masthead {
@@ -143,9 +143,67 @@ code,
   justify-content: space-between;
   gap: 1.5rem;
   flex-wrap: wrap;
-  padding-bottom: 0.85rem;
+  /* The shell's top padding moved in here, so a masthead stuck to the top of
+     the window keeps the space above its title. */
+  padding: 0.75rem 0 0.85rem;
   border-bottom: 2px solid var(--ink);
   margin-bottom: 1.5rem;
+}
+
+/*
+ * The masthead and the tabs stay at the top of the window (#277), so the way
+ * to another tab never scrolls away from the end of a long screen. Releasing
+ * an exam was the case that made it plain: Release all at the top, the release
+ * itself at the bottom, and the tabs scrolled away above both.
+ *
+ * They are two sticky elements, not one, because they are not siblings: a
+ * notice or an error sits between them, and the tabs are inside the folder's
+ * keyed subtree. Their heights are measured onto the root as --masthead-h and
+ * --tabs-h, because both change: the masthead wraps, and the tabs are hidden
+ * while an editor is open. --stuck is what every other sticky bar measures from.
+ *
+ * Only on a window with room for it. On a short or narrow one a stuck header
+ * would take a third of the screen, and the old flow is the better trade.
+ *
+ * The ground is the page's own grid, fixed to the window on both, so the
+ * stuck header shows the same squares as the page around it rather than a
+ * band of plain paper, or squares that slide against the page's.
+ */
+:root {
+  --stuck: 0px;
+}
+
+@media (min-width: 52rem) and (min-height: 36rem) {
+  :root {
+    --stuck: calc(var(--masthead-h, 0px) + var(--tabs-h, 0px));
+    scroll-padding-top: calc(var(--stuck) + 1rem);
+  }
+
+  body,
+  .masthead,
+  .tabs {
+    background-attachment: fixed;
+  }
+
+  .masthead,
+  .tabs {
+    position: sticky;
+    background-color: var(--paper);
+    background-image:
+      linear-gradient(to right, var(--grid) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+
+  .masthead {
+    top: 0;
+    z-index: 7;
+  }
+
+  .tabs {
+    top: var(--masthead-h, 0px);
+    z-index: 6;
+  }
 }
 
 .masthead__mark {
@@ -841,14 +899,14 @@ textarea.input {
 
 .rail {
   position: sticky;
-  top: 1rem;
+  top: calc(var(--stuck) + 1rem);
 }
 
 /* Under a screen bar, which is sticky too: at 1rem the rail slid up behind
    it, and the question editor's bank path went under the Save buttons. The
    bar is one control high plus its padding and its 0.5rem gap. */
 .screenbar ~ .split .rail {
-  top: 4.6rem;
+  top: calc(var(--stuck) + 4.6rem);
 }
 
 .rail__group {
@@ -1625,13 +1683,13 @@ textarea.input {
 
 .bank {
   position: sticky;
-  top: 1rem;
+  top: calc(var(--stuck) + 1rem);
   border: 1px solid var(--rule);
   border-radius: var(--r);
   background: var(--paper-raised);
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - 2rem);
+  max-height: calc(100vh - var(--stuck) - 2rem);
 }
 
 /* Only for the narrow window's panel: on a wide one the bank is always beside
@@ -1774,7 +1832,7 @@ textarea.input {
   border: 1px solid var(--rule);
   border-radius: var(--r);
   position: sticky;
-  top: 0.5rem;
+  top: calc(var(--stuck) + 0.5rem);
   z-index: 5;
 }
 
@@ -1808,6 +1866,28 @@ textarea.input {
   margin-left: auto;
 }
 
+/* Release to students: choosing and releasing in one bar that stays in view
+   while the cards under it are checked (#277). Inside the step's sheet, so it
+   takes that sheet's ground and closes with a hairline rather than being a
+   sheet of its own on a sheet. */
+.releasebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.75rem;
+  position: sticky;
+  top: var(--stuck);
+  z-index: 4;
+  padding: 0.6rem 0;
+  margin-bottom: 0.6rem;
+  background: var(--paper-raised);
+  border-bottom: 1px solid var(--rule);
+}
+
+.releasebar__go {
+  margin-left: auto;
+}
+
 /* ------------------------------------------------------------------ preview */
 
 .preview__bar {
@@ -1821,7 +1901,7 @@ textarea.input {
   border: 1px solid var(--rule);
   border-radius: var(--r);
   position: sticky;
-  top: 0.5rem;
+  top: calc(var(--stuck) + 0.5rem);
   z-index: 5;
 }
 
@@ -3042,7 +3122,7 @@ code,
 .help__sec {
   /* Clears the sticky screen bar, which otherwise covered the heading of a
      section jumped to from the contents. */
-  scroll-margin-top: 5rem;
+  scroll-margin-top: calc(var(--stuck) + 5rem);
 }
 
 /* A section's heading has to be findable at a scroll. At the setup screens'

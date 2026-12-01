@@ -64,8 +64,40 @@ interface Guarded {
   run: () => void | Promise<void>
 }
 
+/**
+ * A callback ref that keeps an element's height on the root as a CSS variable.
+ *
+ * For the stuck masthead and tabs (#277), which every other sticky bar has to
+ * sit below. Measured rather than written into the stylesheet, because the
+ * masthead wraps on a narrower window and the tabs are hidden while an editor
+ * is open, which a ResizeObserver reports as a height of nothing. Gone, the
+ * element leaves 0px behind, so nothing is offset by a header no longer there.
+ */
+function useHeightVar(name: string) {
+  const observer = useRef<ResizeObserver | null>(null)
+  return useCallback(
+    (el: HTMLElement | null) => {
+      const root = document.documentElement.style
+      observer.current?.disconnect()
+      observer.current = null
+      if (!el) {
+        root.setProperty(name, '0px')
+        return
+      }
+      if (typeof ResizeObserver !== 'function') return
+      observer.current = new ResizeObserver(() => {
+        root.setProperty(name, `${el.offsetHeight}px`)
+      })
+      observer.current.observe(el)
+    },
+    [name],
+  )
+}
+
 export function App() {
   const caps = useMemo(detectCapabilities, [])
+  const mastheadRef = useHeightVar('--masthead-h')
+  const tabsRef = useHeightVar('--tabs-h')
   const insecure = useMemo(() => insecureContextWarning(caps), [caps])
 
   const [phase, setPhase] = useState<Phase>('starting')
@@ -627,7 +659,7 @@ export function App() {
 
   return (
     <div class="shell">
-      <header class="masthead">
+      <header class="masthead" ref={mastheadRef}>
         <div class="masthead__mark">
           <h1 class="masthead__title">Klunk</h1>
           <span class="masthead__rule">exam papers and marking guides</span>
@@ -875,7 +907,7 @@ export function App() {
               </section>
             )}
 
-            <nav class="tabs">
+            <nav class="tabs" ref={tabsRef}>
               <button
                 class={`tab ${view === 'library' ? 'tab--on' : ''}`}
                 onClick={() => setView('library')}

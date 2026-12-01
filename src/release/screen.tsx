@@ -478,21 +478,48 @@ function ExamRelease({
         <p class="hint">
           Tick each question to release. Students see it as shown here, sample answer included.
         </p>
-        {tickable.length > 0 && (
-          <div class="rowbtns">
+        {/* Choosing and releasing in one bar that stays in view (#277). The
+            release button was under the last card, so releasing an exam meant
+            scrolling to the bottom to release and back to the top to leave. */}
+        <div class="releasebar">
+          {tickable.length > 0 && (
             <button
               class="btn btn--small"
               onClick={() => setTicked(allTicked ? new Set() : new Set(tickable))}
             >
               {allTicked ? 'Release none' : 'Release all'}
             </button>
-            {(held.questions.size > 0 || tickable.length < exam.questions.length) && (
+          )}
+          {tickable.length > 0 &&
+            (held.questions.size > 0 || tickable.length < exam.questions.length) && (
               <span class="hint">
                 {banks.length > 1
                   ? 'One copy of each question, and none that is held back.'
                   : 'Not the ones held back.'}
               </span>
             )}
+          <button
+            class="btn btn--primary releasebar__go"
+            disabled={busy || Boolean(blocked) || releasable.length === 0}
+            onClick={() => void release()}
+          >
+            {busy
+              ? 'Releasing…'
+              : `Release ${releasable.length} question${releasable.length === 1 ? '' : 's'} to students`}
+          </button>
+        </div>
+        {blocked && <p class="hint">{blocked}</p>}
+        {index.ledgerUnreadable && (
+          <div class="panel panel--alert" style={{ marginTop: '0.8rem' }}>
+            <p>
+              release/ledger.json in your folder cannot be read, so nothing can be released. Open it
+              and fix it, or move it aside to start a new record.
+            </p>
+          </div>
+        )}
+        {failed && (
+          <div class="panel panel--alert" style={{ marginTop: '0.8rem' }}>
+            <p>{failed}</p>
           </div>
         )}
         <ol class="drafts">
@@ -518,32 +545,6 @@ function ExamRelease({
             />
           ))}
         </ol>
-
-        <div class="rowbtns">
-          <button
-            class="btn btn--primary"
-            disabled={busy || Boolean(blocked) || releasable.length === 0}
-            onClick={() => void release()}
-          >
-            {busy
-              ? 'Releasing…'
-              : `Release ${releasable.length} question${releasable.length === 1 ? '' : 's'} to students`}
-          </button>
-        </div>
-        {blocked && <p class="hint">{blocked}</p>}
-        {index.ledgerUnreadable && (
-          <div class="panel panel--alert" style={{ marginTop: '0.8rem' }}>
-            <p>
-              release/ledger.json in your folder cannot be read, so nothing can be released. Open it
-              and fix it, or move it aside to start a new record.
-            </p>
-          </div>
-        )}
-        {failed && (
-          <div class="panel panel--alert" style={{ marginTop: '0.8rem' }}>
-            <p>{failed}</p>
-          </div>
-        )}
       </section>
     </>
   )
