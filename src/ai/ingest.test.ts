@@ -195,6 +195,37 @@ describe('what came back', () => {
     expect(result.drafts).toEqual([])
     expect(result.rejected[0]?.why).toContain('no question text')
   })
+
+  it('keeps a question with no stem when its parts do the asking', () => {
+    const reply = JSON.stringify([
+      {
+        questionType: 'short_answer',
+        questionText: '',
+        marks: 3,
+        config: {
+          parts: [
+            { label: 'a)', text: 'Expand \(3(x+2)\)', marks: 1 },
+            { label: 'b)', text: 'Factorise \(6x+9\)', marks: 2 },
+          ],
+        },
+      },
+    ])
+    const result = ingestQuestions(reply, ctx())
+    expect(result.rejected).toEqual([])
+    expect(result.drafts).toHaveLength(1)
+    const question = result.drafts[0]!.question
+    expect(question.questionText).toBe('')
+    expect(question.config?.parts?.map((p) => p.marks)).toEqual([1, 2])
+    expect(result.drafts[0]!.faults.filter((f) => f.severity === 'error')).toEqual([])
+  })
+
+  it('still rejects a question whose parts ask nothing either', () => {
+    const reply =
+      '[{"questionType":"short_answer","questionText":"","marks":2,"config":{"parts":[{"label":"a)","text":" "}]}}]'
+    const result = ingestQuestions(reply, ctx())
+    expect(result.drafts).toEqual([])
+    expect(result.rejected[0]?.why).toContain('no question text')
+  })
 })
 
 /* ------------------------------------------------------------- what Klunk owns */

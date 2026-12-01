@@ -400,12 +400,17 @@ export function readQuestion(
   const src = raw as Record<string, unknown>
   const repairs: string[] = []
 
-  const questionText =
+  const stem =
     asString(src.questionText) ?? asString(src.question) ?? asString(src.text) ?? asString(src.stem)
-  if (questionText === undefined) {
+  // A question with no stem of its own is one `validateQuestion` accepts when
+  // its parts do the asking, as a paper printing the heading and then (a) does.
+  // Rejecting it here made a transcriber invent a stem or fold the parts into
+  // one text and lose their marks.
+  if (stem === undefined && !partsAsk(src)) {
     return { why: 'no question text, so there is nothing here to ask' }
   }
-  if (asString(src.questionText) === undefined) {
+  const questionText = stem ?? ''
+  if (stem !== undefined && asString(src.questionText) === undefined) {
     repairs.push('Took the question text from a field not called "questionText".')
   }
 
@@ -1473,6 +1478,23 @@ function readSpace(value: unknown): [number, number] | undefined {
 }
 
 /* ---------------------------------------------------------------- coercions */
+
+/**
+ * Whether a raw reply entry has a part with something to ask, wherever the
+ * reply put its parts. Read before the config is, so that a question with
+ * neither a stem nor parts is turned away before it is given an id.
+ */
+function partsAsk(src: Record<string, unknown>): boolean {
+  const cfg =
+    typeof src.config === 'object' && src.config !== null && !Array.isArray(src.config)
+      ? (src.config as Record<string, unknown>)
+      : {}
+  return asArray(cfg.parts ?? cfg.subQuestions ?? src.parts ?? src.subQuestions).some((entry) => {
+    if (typeof entry !== 'object' || entry === null) return false
+    const p = entry as Record<string, unknown>
+    return (asString(p.text) ?? asString(p.question) ?? asString(p.prompt)) !== undefined
+  })
+}
 
 export function asString(value: unknown): string | undefined {
   if (typeof value === 'string') {
