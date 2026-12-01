@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import type { Editing } from '../questions/editor'
 import { QuestionDetail } from '../questions/question'
 import {
+  folderProblem,
   openFolder,
   pickStudentFolder,
   studentFolderFor,
@@ -73,11 +74,17 @@ export function ReleaseScreen({
     setRefused('')
     const got = await pickStudentFolder(folder)
     if (typeof got === 'string') setRefused(got)
-    else if (got) setStudent({ handle: got, permission: 'granted', label: got.name })
+    else if (got) setStudent({ handle: got, permission: 'granted', label: got.name, silent: false })
   }
   const allow = async () => {
     if (!student) return
-    if (await openFolder(student.handle)) setStudent({ ...student, permission: 'granted' })
+    try {
+      if (await openFolder(student.handle)) setStudent({ ...student, permission: 'granted' })
+    } catch (err) {
+      // A student folder the browser will not answer about (#275) is chosen
+      // again, which replaces the remembered one.
+      setRefused(folderProblem(err, student.label).message)
+    }
   }
 
   return (

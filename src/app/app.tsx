@@ -19,10 +19,13 @@ import {
   allQuestions,
   emptyIndex,
   folderIsMissing,
+  folderIsSilent,
   folderLabel,
   folderProblem,
   forgetFolder,
+  forgetSilentFolders,
   inCourse,
+  isSame,
   inSyllabus,
   listFolders,
   openFolder,
@@ -80,6 +83,12 @@ export function App() {
    * the open folder and may never have been one.
    */
   const [gone, setGone] = useState<FileSystemDirectoryHandle | null>(null)
+  /**
+   * Whether the error is a remembered folder the browser will not answer
+   * about (#275). Its way out is not `gone`'s: a bad handle cannot be found by
+   * `isSameEntry` to be forgotten, so every silent folder goes at once.
+   */
+  const [silent, setSilent] = useState(false)
   const [view, setView] = useState<View>('library')
   const [paper, setPaper] = useState<Paper | null>(null)
   const dirty = paper !== null && paperIsDirty(index, paper)
@@ -136,7 +145,7 @@ export function App() {
     if (open) {
       for (let i = 0; i < list.length; i += 1) {
         const entry = list[i]
-        if (entry && (await entry.handle.isSameEntry(open).catch(() => false))) {
+        if (entry && (await isSame(entry.handle, open))) {
           found = i
           break
         }
@@ -149,6 +158,7 @@ export function App() {
     async (handle: FileSystemDirectoryHandle) => {
       setPhase('scanning')
       setGone(null)
+      setSilent(false)
       try {
         const scanned = await scanFolder(handle, indexRef.current)
         replaceIndex(scanned)
@@ -242,6 +252,7 @@ export function App() {
         // Asking for permission can be where a folder that has gone is first
         // noticed, before anything has been read from it.
         if (folderIsMissing(err)) setGone(entry.handle)
+        setSilent(folderIsSilent(err))
         setError(folderProblem(err, entry.label))
         setPhase('error')
         return
@@ -357,6 +368,27 @@ export function App() {
     },
     [folder, load, refreshFolders],
   )
+
+  /**
+   * Stop remembering every folder the browser will not answer about (#275),
+   * then carry on as forgetting a missing folder does.
+   */
+  const forgetSilent = useCallback(async () => {
+    await forgetSilentFolders().catch(() => undefined)
+    setSilent(false)
+    setError(null)
+    if (folder) {
+      await refreshFolders(folder)
+      setPhase('ready')
+      return
+    }
+    const remaining = await listFolders().catch(() => [])
+    const next = remaining.find((f) => f.permission === 'granted')
+    if (next) return load(next.handle)
+    setFolders(remaining)
+    setCurrent(-1)
+    setPhase('empty')
+  }, [folder, load, refreshFolders])
 
   const requestAddFolder = useCallback(
     () =>
@@ -721,6 +753,11 @@ export function App() {
               {gone && (
                 <button class="btn btn--primary" onClick={() => void forgetMissing(gone)}>
                   Forget {gone.name}
+                </button>
+              )}
+              {silent && (
+                <button class="btn btn--primary" onClick={() => void forgetSilent()}>
+                  Forget folders that do not answer
                 </button>
               )}
               <button class="btn" onClick={() => void choose()}>
