@@ -328,12 +328,58 @@ async function idbDelete(key: string): Promise<void> {
  * does.
  */
 
-/** Identity is `isSameEntry`, never the name: two subjects' folders can share one. */
-async function isSame(
+/** How long to wait for the browser to answer anything about a remembered folder. */
+export const PERMISSION_WAIT_MS = 2000
+
+/**
+ * A browser call on a stored handle, given up on after a short wait.
+ *
+ * A handle read back from IndexedDB can go bad so that the browser answers
+ * nothing about it at all: not `queryPermission`, not `requestPermission`, not
+ * `isSameEntry` (#271, #275). It was seen in one Chrome profile for every
+ * remembered folder at once, about a week after they had last worked, and
+ * deleting the site's data was the only cure. Every call on a stored handle
+ * goes through this, because a single one left unbounded hangs whatever is
+ * waiting on it, which was startup, then a click on a remembered folder, then
+ * adding a folder, in that order.
+ */
+async function answered<T>(call: () => Promise<T>, fallback: T, waitMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const silence = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), waitMs)
+  })
+  try {
+    return await Promise.race([
+      Promise.resolve()
+        .then(call)
+        .catch(() => fallback),
+      silence,
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Identity is `isSameEntry`, never the name: two subjects' folders can share one.
+ *
+ * A handle that does not answer is not the same as anything, so adding a folder
+ * alongside a bad one keeps both rather than waiting on the bad one for good.
+ */
+export async function isSame(
   a: FileSystemDirectoryHandle,
   b: FileSystemDirectoryHandle,
+  waitMs = PERMISSION_WAIT_MS,
 ): Promise<boolean> {
-  return a.isSameEntry(b).catch(() => false)
+  return answered(() => a.isSameEntry(b), false, waitMs)
+}
+
+/** Each of `list` compared with `handle` at once, so N bad handles cost one wait. */
+async function sameAs(
+  list: FileSystemDirectoryHandle[],
+  handle: FileSystemDirectoryHandle,
+): Promise<boolean[]> {
+  return Promise.all(list.map((other) => isSame(other, handle)))
 }
 
 /**
@@ -349,10 +395,8 @@ export async function mergeFolder(
   handle: FileSystemDirectoryHandle,
   limit = MAX_REMEMBERED,
 ): Promise<FileSystemDirectoryHandle[]> {
-  const rest: FileSystemDirectoryHandle[] = []
-  for (const other of existing) {
-    if (!(await isSame(other, handle))) rest.push(other)
-  }
+  const same = await sameAs(existing, handle)
+  const rest = existing.filter((_, i) => !same[i])
   return [handle, ...rest].slice(0, limit)
 }
 
@@ -387,10 +431,13 @@ export interface RememberedFolder {
   label: string
   /** 'granted' means it opens with no further ceremony. Anything else costs a click. */
   permission: PermissionState
+  /**
+   * The browser gave no answer about this folder at all (#275). Such a handle
+   * has gone bad: asking for permission on it hangs as well, so it is offered
+   * for forgetting rather than opening, and chosen again from the dialog.
+   */
+  silent: boolean
 }
-
-/** How long to wait for the browser to say whether a folder's grant is live. */
-export const PERMISSION_WAIT_MS = 2000
 
 /**
  * Whether a handle can be used without asking, given up on after a short wait.
@@ -406,18 +453,19 @@ export async function permissionOf(
   handle: FileSystemHandle,
   waitMs = PERMISSION_WAIT_MS,
 ): Promise<PermissionState> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const unanswered = new Promise<PermissionState>((resolve) => {
-    timer = setTimeout(() => resolve('prompt'), waitMs)
-  })
-  try {
-    return await Promise.race([
-      handle.queryPermission({ mode: 'readwrite' }).catch((): PermissionState => 'prompt'),
-      unanswered,
-    ])
-  } finally {
-    clearTimeout(timer)
-  }
+  return (await probe(handle, waitMs)) ?? 'prompt'
+}
+
+/** `queryPermission`, or null when the browser gave no answer in time (#275). */
+export async function probe(
+  handle: FileSystemHandle,
+  waitMs = PERMISSION_WAIT_MS,
+): Promise<PermissionState | null> {
+  return answered<PermissionState | null>(
+    () => handle.queryPermission({ mode: 'readwrite' }).catch((): PermissionState => 'prompt'),
+    null,
+    waitMs,
+  )
 }
 
 /** Every remembered folder, newest first, each with whether it can be opened silently. */
@@ -425,20 +473,21 @@ export async function listFolders(): Promise<RememberedFolder[]> {
   const handles = await storedFolders()
   const names = await storedNames()
   // All at once, so eight folders that never answer cost one wait, not eight.
-  const permissions = await Promise.all(handles.map((h) => permissionOf(h)))
-  const out: RememberedFolder[] = []
-  for (const [i, handle] of handles.entries()) {
-    const permission = permissions[i] ?? 'prompt'
-    let label = handle.name
-    for (const named of names) {
-      if (await isSame(named.handle, handle)) {
-        label = named.name
-        break
+  const answers = await Promise.all(handles.map((h) => probe(h)))
+  return Promise.all(
+    handles.map(async (handle, i) => {
+      const answer = answers[i] ?? null
+      // A silent handle is not compared with the names: every comparison would
+      // be another wait, and it is going to be forgotten rather than opened.
+      let label = handle.name
+      if (answer !== null) {
+        const same = await Promise.all(names.map((named) => isSame(named.handle, handle)))
+        const at = same.indexOf(true)
+        if (at >= 0) label = names[at]!.name
       }
-    }
-    out.push({ handle, permission, label })
-  }
-  return out
+      return { handle, permission: answer ?? 'prompt', label, silent: answer === null }
+    }),
+  )
 }
 
 interface NamedFolder {
@@ -471,18 +520,14 @@ export async function rememberName(
   name: string | undefined,
 ): Promise<void> {
   const remembered = await storedFolders()
-  const kept: NamedFolder[] = []
-  for (const named of await storedNames()) {
-    if (await isSame(named.handle, handle)) continue
-    let still = false
-    for (const other of remembered) {
-      if (await isSame(other, named.handle)) {
-        still = true
-        break
-      }
-    }
-    if (still) kept.push(named)
-  }
+  const named = await storedNames()
+  const keep = await Promise.all(
+    named.map(async (n) => {
+      if (await isSame(n.handle, handle)) return false
+      return (await sameAs(remembered, n.handle)).includes(true)
+    }),
+  )
+  const kept = named.filter((_, i) => keep[i])
   if (name) kept.push({ handle, name })
   await idbPut(NAMES_KEY, kept)
 }
@@ -537,9 +582,12 @@ export async function restoreFolder(): Promise<FileSystemDirectoryHandle | null>
  * subjects costs two.
  */
 export async function openFolder(handle: FileSystemDirectoryHandle): Promise<boolean> {
-  // Not answering falls through to asking. `requestPermission` is not given a
-  // limit: it may be waiting on the teacher, who can take as long as they like.
-  if ((await permissionOf(handle)) === 'granted') return true
+  const answer = await probe(handle)
+  if (answer === 'granted') return true
+  // A handle that cannot say whether it is granted will not answer a request
+  // either, and a request has no limit, because a real one may be waiting on
+  // the teacher. So it is refused here rather than asked (#275).
+  if (answer === null) throw new FolderSilentError(handle.name)
   return (await handle.requestPermission({ mode: 'readwrite' })) === 'granted'
 }
 
@@ -556,6 +604,22 @@ export async function openFolder(handle: FileSystemDirectoryHandle): Promise<boo
  * By name rather than `instanceof DOMException`, because the throw comes from
  * the browser's file system and the type is not worth depending on.
  */
+/** The browser gave no answer at all about a remembered folder (#275). */
+export class FolderSilentError extends Error {
+  override name = 'FolderSilentError'
+  constructor(folder: string) {
+    super(`The browser gave no answer about “${folder}”.`)
+  }
+}
+
+export function folderIsSilent(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { name?: unknown }).name === 'FolderSilentError'
+  )
+}
+
 export function folderIsMissing(err: unknown): boolean {
   return (
     typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'NotFoundError'
@@ -592,6 +656,14 @@ export function folderProblem(err: unknown, name?: string): FolderProblem {
   const kind =
     typeof err === 'object' && err !== null ? (err as { name?: unknown }).name : undefined
 
+  if (kind === 'FolderSilentError') {
+    return {
+      message:
+        `Your browser has stopped answering about ${which}, so Klunk cannot open it. Click ` +
+        `Forget folders that do not answer, then Choose a folder and pick it again. Nothing ` +
+        `in the folder is changed.`,
+    }
+  }
   if (kind === 'NotFoundError') {
     return { message: `${which} is no longer on this computer, so there is nothing to read.` }
   }
@@ -614,16 +686,34 @@ export function folderProblem(err: unknown, name?: string): FolderProblem {
 
 /** Stop remembering one folder. The folder itself is untouched. */
 export async function forgetFolder(handle: FileSystemDirectoryHandle): Promise<void> {
-  const kept: FileSystemDirectoryHandle[] = []
-  for (const other of await storedFolders()) {
-    if (!(await isSame(other, handle))) kept.push(other)
-  }
-  await saveFolders(kept)
-  const names: NamedFolder[] = []
-  for (const named of await storedNames()) {
-    if (!(await isSame(named.handle, handle))) names.push(named)
-  }
-  await idbPut(NAMES_KEY, names).catch(() => undefined)
+  const stored = await storedFolders()
+  const same = await sameAs(stored, handle)
+  await saveFolders(stored.filter((_, i) => !same[i]))
+  const named = await storedNames()
+  const sameName = await Promise.all(named.map((n) => isSame(n.handle, handle)))
+  await idbPut(
+    NAMES_KEY,
+    named.filter((_, i) => !sameName[i]),
+  ).catch(() => undefined)
+}
+
+/**
+ * Stop remembering every folder the browser will not answer about (#275).
+ *
+ * `forgetFolder` cannot do it: it finds a folder by `isSameEntry`, which a bad
+ * handle does not answer, so the bad handle is never found and never dropped.
+ * Asking each stored handle again is the only test that works on one.
+ */
+export async function forgetSilentFolders(): Promise<void> {
+  const stored = await storedFolders()
+  const answers = await Promise.all(stored.map((h) => probe(h)))
+  await saveFolders(stored.filter((_, i) => answers[i] !== null))
+  const named = await storedNames()
+  const namedAnswers = await Promise.all(named.map((n) => probe(n.handle)))
+  await idbPut(
+    NAMES_KEY,
+    named.filter((_, i) => namedAnswers[i] !== null),
+  ).catch(() => undefined)
 }
 
 /* ------------------------------------------------------------------ scanning */
@@ -1611,8 +1701,13 @@ export async function studentFolderFor(
 ): Promise<RememberedFolder | null> {
   for (const pair of await studentPairs()) {
     if (!(await isSame(pair.content, content))) continue
-    const permission = await permissionOf(pair.student)
-    return { handle: pair.student, permission, label: pair.student.name }
+    const answer = await probe(pair.student)
+    return {
+      handle: pair.student,
+      permission: answer ?? 'prompt',
+      label: pair.student.name,
+      silent: answer === null,
+    }
   }
   return null
 }

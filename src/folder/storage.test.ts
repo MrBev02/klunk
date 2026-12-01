@@ -8,7 +8,7 @@
  * screen changes when it happens, which is exactly why it needs a test.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   allQuestions,
   copyFileInto,
@@ -34,6 +34,11 @@ import {
   type ContentIndex,
   folderProblem,
   permissionOf,
+  PERMISSION_WAIT_MS,
+  probe,
+  isSame,
+  openFolder,
+  folderIsSilent,
 } from './storage'
 import type { Bank, Loaded, Paper, Profile, Question, QuestionRef } from '../shared/types'
 
@@ -1338,5 +1343,59 @@ describe('permissionOf (#271)', () => {
       },
     } as unknown as FileSystemHandle
     expect(await permissionOf(broken, 20)).toBe('prompt')
+  })
+})
+
+describe('a remembered folder the browser will not answer about (#275)', () => {
+  // The same Chrome profile as #271, once startup was past it. Every call on a
+  // stored handle went unanswered: queryPermission, requestPermission and
+  // isSameEntry. Deleting the site's data cured it, so the handles had gone bad.
+  // These fakes never answer, which is the case a fake that answers cannot see.
+  const never = <T>() => new Promise<T>(() => undefined)
+  const dead = {
+    kind: 'directory',
+    name: 'klunk',
+    id: 'dead',
+    queryPermission: () => never<PermissionState>(),
+    requestPermission: () => never<PermissionState>(),
+    isSameEntry: () => never<boolean>(),
+  } as unknown as FileSystemDirectoryHandle
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('is told apart from a folder that answers', async () => {
+    expect(await probe(dead, 20)).toBeNull()
+    const live = {
+      queryPermission: async () => 'prompt' as PermissionState,
+    } as unknown as FileSystemHandle
+    expect(await probe(live, 20)).toBe('prompt')
+  })
+
+  it('is not the same as anything, rather than holding the comparison for good', async () => {
+    expect(await isSame(dead, folderHandle('dt'), 20)).toBe(false)
+  })
+
+  it('lets a folder be added alongside it, in one wait however many there are', async () => {
+    // Adding a folder compared it with every stored one, so a bad stored handle
+    // stopped the folder just picked from ever loading.
+    vi.useFakeTimers()
+    const merging = mergeFolder(
+      [dead, { ...dead, id: 'dead2' } as FileSystemDirectoryHandle, dead],
+      folderHandle('dt'),
+    )
+    await vi.advanceTimersByTimeAsync(PERMISSION_WAIT_MS)
+    expect(names(await merging)).toEqual(['dt', 'dead', 'dead2', 'dead'])
+  })
+
+  it('is refused when clicked rather than asked, since asking would hang', async () => {
+    vi.useFakeTimers()
+    const opening = openFolder(dead)
+    const caught = opening.catch((err: unknown) => err)
+    await vi.advanceTimersByTimeAsync(PERMISSION_WAIT_MS)
+    const err = await caught
+    expect(folderIsSilent(err)).toBe(true)
+    expect(folderProblem(err, 'Maths').message).toContain('Forget folders that do not answer')
   })
 })
